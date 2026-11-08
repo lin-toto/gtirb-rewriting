@@ -1976,6 +1976,8 @@ def test_cfi_removal_across_contiguous_intervals(monkeypatch, empty_first):
     caller = add_code_block(interval, b"\x90")
     tail_interval = gtirb.ByteInterval(address=0x1001, section=section)
     tail = gtirb.CodeBlock(size=0, byte_interval=tail_interval)
+    lsda_end = gtirb.Symbol("lsda_end", payload=tail, at_end=True, module=module)
+    following_entry = gtirb.Symbol("following_entry", payload=tail, module=module)
     next_interval = gtirb.ByteInterval(
         address=0x1001, contents=b"\xc3", section=section
     )
@@ -2007,3 +2009,8 @@ def test_cfi_removal_across_contiguous_intervals(monkeypatch, empty_first):
     # belong to the successor's procedure under either traversal.
     assert events[1] == (caller.address + caller.size, ".cfi_endproc")
     assert events[2] == (successor.address, ".cfi_startproc")
+    # A subsequent function may acquire alignment padding at print time.
+    # Range-end symbols must stay with endproc, before that padding, while
+    # entry labels retain the next-block behavior.
+    assert lsda_end.referent is caller and lsda_end.at_end
+    assert following_entry.referent is successor and not following_entry.at_end

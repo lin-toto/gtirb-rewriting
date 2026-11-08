@@ -195,12 +195,13 @@ def _remove_cfi_directives(
     keep_directives: List[_auxdata.CFIDirectiveType],
     prev_block: Optional[gtirb.ByteBlock],
     next_block: Optional[gtirb.ByteBlock],
-) -> None:
+) -> Optional[gtirb.CodeBlock]:
     """
     Removes CFI directives that are in the block, except those specified in
     `keep_directives`. Those directives will be moved to an adjacent block, if
     one exists, or remain on the block with the expectation that the block
-    will be kept as a zero-sized code block.
+    will be kept as a zero-sized code block. Return the preceding block when
+    an empty tail's endproc is moved there, so its end symbols follow it.
     """
 
     assert block.module
@@ -242,6 +243,7 @@ def _remove_cfi_directives(
         )
         prev_directives.extend(keep_directives)
         del cfi_table[block]
+        return prev_block
     elif isinstance(next_block, gtirb.CodeBlock):
         next_directives = cfi_table.setdefault(next_block, {}).setdefault(
             0, []
@@ -424,9 +426,15 @@ def remove_block(
     )
 
     # Resolve CFI ownership before removing the block's function membership.
-    _remove_cfi_directives(cache, block, cfi_directives, prev_block, next_block)
+    cfi_end_block = _remove_cfi_directives(
+        cache, block, cfi_directives, prev_block, next_block
+    )
 
     if can_remove:
+        if cfi_end_block is not None and not retarget_to_proxy:
+            for symbol in tuple(cache.reference_cache.get_references(block)):
+                if symbol.at_end:
+                    cache.reference_cache.set_referent(symbol, cfi_end_block, True)
         sym_target = proxy_block or next_block or prev_block
         cache.reference_cache.retarget_references(
             block, sym_target, sym_target is prev_block
