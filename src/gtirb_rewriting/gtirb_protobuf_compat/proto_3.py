@@ -43,6 +43,10 @@ LO: gtirb.SymbolicExpression.Attribute = gtirb.SymbolicExpression.Attribute.LO
 PCREL: gtirb.SymbolicExpression.Attribute = (
     gtirb.SymbolicExpression.Attribute.PCREL
 )
+# Protobuf 3 GTIRB has no separate TP-relative attribute.
+TPREL: gtirb.SymbolicExpression.Attribute = (
+    gtirb.SymbolicExpression.Attribute.TpOff
+)
 
 ELF_VARIANT_KINDS: Dict[
     mcasm.mc.SymbolRefExpr.VariantKind, Set[gtirb.SymbolicExpression.Attribute]

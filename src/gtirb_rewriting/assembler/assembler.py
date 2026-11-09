@@ -1993,6 +1993,11 @@ class _Streamer(mcasm.Streamer):
             "fixup_riscv_got_hi20": {
                 compat_proto.GOT, compat_proto.PCREL, compat_proto.HI
             },
+            # Initial-Exec and Local-Exec thread-local references.
+            "fixup_riscv_tls_got_hi20": {compat_proto.GOT, compat_proto.TPREL},
+            "fixup_riscv_tprel_hi20": {compat_proto.TPREL, compat_proto.HI},
+            "fixup_riscv_tprel_lo12_i": {compat_proto.TPREL, compat_proto.LO},
+            "fixup_riscv_tprel_lo12_s": {compat_proto.TPREL, compat_proto.LO},
             "fixup_riscv_call": set(),
             "fixup_riscv_call_plt": {compat_proto.PLT},
         }

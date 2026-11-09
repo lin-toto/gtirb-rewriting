@@ -40,6 +40,9 @@ LO: gtirb.SymbolicExpression.Attribute = gtirb.SymbolicExpression.Attribute.LO
 PCREL: gtirb.SymbolicExpression.Attribute = (
     gtirb.SymbolicExpression.Attribute.PCREL
 )
+TPREL: gtirb.SymbolicExpression.Attribute = (
+    gtirb.SymbolicExpression.Attribute.TPREL
+)
 
 ELF_VARIANT_KINDS: Dict[
     mcasm.mc.SymbolRefExpr.VariantKind, Set[gtirb.SymbolicExpression.Attribute]
