@@ -14,6 +14,7 @@ NOP = bytes.fromhex("13000000")
 HI = bytes.fromhex("97020000")  # auipc t0,0
 LO = bytes.fromhex("93820200")  # addi t0,t0,0
 A = gtirb.SymbolicExpression.Attribute
+PROOF = "riscvRelocationBackedPcrelAnchors"
 
 
 def make_pair(bits=64, got=False):
@@ -41,6 +42,54 @@ def low_location(module):
         for offset, expression in interval.symbolic_expressions.items()
         if A.LO in expression.attributes
     )
+
+
+@pytest.mark.parametrize("both_proven", [False, True])
+def test_retained_anchor_proof_intersects_aliases(both_proven):
+    ir, module, block, entry = make_pair()
+    interval = block.byte_interval
+    interval.contents[4:] = bytes.fromhex("03a50200 83a50200")
+    alias = gtirb.Symbol("alias", payload=block, module=module)
+    interval.symbolic_expressions[8] = gtirb.SymAddrConst(0, alias, {A.LO, A.PCREL})
+    module.aux_data[PROOF] = gtirb.AuxData({entry, alias} if both_proven else {entry}, "set<UUID>")
+    for _ in range(2):
+        with prepare_for_rewriting(module, NOP):
+            pass
+        lows = [e for bi in module.byte_intervals for e in bi.symbolic_expressions.values()
+                if A.LO in e.attributes]
+        marked = {getattr(s, "uuid", s) for s in module.aux_data[PROOF].data}
+        assert all((e.symbol.uuid in marked) == both_proven for e in lows)
+        assert entry.uuid not in marked  # restore replaced the public anchor
+        stream = io.BytesIO()
+        ir.save_protobuf_file(stream)
+        stream.seek(0)
+        ir = gtirb.IR.load_protobuf_file(stream)
+        module = ir.modules[0]
+
+
+@pytest.mark.parametrize("canonical_first", [False, True])
+def test_new_low_revokes_retained_anchor_proof(canonical_first):
+    _, module, block, entry = make_pair()
+    module.aux_data[PROOF] = gtirb.AuxData({entry}, "set<UUID>")
+    if canonical_first:
+        with prepare_for_rewriting(module, NOP):
+            pass
+    with prepare_for_rewriting(module, NOP):
+        interval, offset, low = low_location(module)
+        # A new LO reuses the same high producer. It is structurally valid but
+        # has no original retained relocation. Keep the original proven LO too:
+        # its survival must not transfer proof to the now-incomplete group.
+        interval.contents[offset + 4:offset + 8] = interval.contents[offset:offset + 4]
+        interval.symbolic_expressions[offset + 4] = gtirb.SymAddrConst(0, low.symbol, low.attributes)
+    assert module.aux_data[PROOF].data == set()
+
+
+def test_deleted_group_drops_retained_anchor_proof():
+    _, module, block, entry = make_pair()
+    module.aux_data[PROOF] = gtirb.AuxData({entry}, "set<UUID>")
+    with prepare_for_rewriting(module, NOP):
+        edit_byte_interval(block.byte_interval, block.offset, 8, b"")
+    assert module.aux_data[PROOF].data == set()
 
 
 @pytest.mark.parametrize("bits", [32, 64])

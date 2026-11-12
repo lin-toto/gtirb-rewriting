@@ -79,7 +79,10 @@ class RiscvPcrelPairs:
         )
 
     def restore(self) -> None:
+        proof = self.module.aux_data.get("riscvRelocationBackedPcrelAnchors")
         if not self.pairs:
+            if proof is not None:
+                proof.data = set()
             return
         # Interval edits move the existing expression objects. Track both ends
         # by identity, not equality: a newly inserted identical AUIPC is not
@@ -103,6 +106,15 @@ class RiscvPcrelPairs:
                     untracked_lows.append((interval, offset, expression))
 
         anchors: Dict[int, gtirb.Symbol] = {}
+        backed = {getattr(symbol, "uuid", symbol) for symbol in proof.data} if proof else set()
+        # Aliases of one physical producer are one proof group. An unproven
+        # alias or a newly introduced LO must not inherit another member's proof.
+        unproven = {id(pair.high) for pair in self.pairs if pair.anchor.uuid not in backed}
+        for _, _, low in untracked_lows:
+            original = original_anchors.get(low.symbol)
+            if original is not None:
+                unproven.add(id(original.high))
+        next_backed = set()
         for pair in self.pairs:
             lows = positions.get(id(pair.low), [])
             if not lows:
@@ -129,6 +141,8 @@ class RiscvPcrelPairs:
                 and block.byte_interval is high_interval
                 and block.offset + (block.size if anchor.at_end else 0) == high_offset
             ):
+                if id(pair.high) not in unproven:
+                    next_backed.add(anchor.uuid)
                 continue
             if id(pair.high) in anchors:
                 anchor = anchors[id(pair.high)]
@@ -154,6 +168,8 @@ class RiscvPcrelPairs:
             low_interval.symbolic_expressions[low_offset] = gtirb.SymAddrConst(
                 0, anchor, pair.low.attributes
             )
+            if id(pair.high) not in unproven:
+                next_backed.add(anchor.uuid)
 
         # A replacement LO object cannot disappear from validation merely
         # because its identity is new. Reusing an original anchor still names
@@ -170,3 +186,7 @@ class RiscvPcrelPairs:
                 raise ValueError(
                     "RISC-V PC-relative LO was replaced without a new instruction anchor"
                 )
+        if proof is not None:
+            # Drop obsolete aliases and deleted groups, not just transferred
+            # symbols, so later insertions cannot reuse stale authorization.
+            proof.data = next_backed
