@@ -407,7 +407,11 @@ def join_byte_intervals(
     if destination.address is not None:
         address = destination.address
     address += destination.size
-    last_block = max(destination.blocks, key=lambda b: b.offset, default=None)
+    # Interior zero-sized anchors do not mark the end of covered bytes.
+    # Starting padding there creates an overlapping executable block.
+    last_block = max(destination.blocks,
+                     key=lambda b: (b.offset + b.size, b.size != 0, b.offset),
+                     default=None)
     last_module = last_block.module if last_block is not None else None
     contents = bytearray(destination.contents)
 
@@ -472,7 +476,8 @@ def join_byte_intervals(
         if interval.symbolic_expressions:
             symexprs[interval] = dict(interval.symbolic_expressions)
         last_block = max(
-            interval.blocks, default=last_block, key=lambda b: b.offset
+            interval.blocks, default=last_block,
+            key=lambda b: (b.offset + b.size, b.size != 0, b.offset)
         )
         if last_block is not None and last_block.module is not None:
             last_module = last_block.module
