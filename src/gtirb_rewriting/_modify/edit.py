@@ -121,13 +121,9 @@ def _update_patch_return_edges_to_match(
     if not func_uuid:
         return
 
-    return_targets: Set[gtirb.CfgNode] = set()
-    for func_block in _get_function_blocks(block.module, func_uuid):
-        return_targets.update(
-            edge.target
-            for edge in cache.return_cache.block_return_edges(func_block)
-            if not isinstance(edge.target, gtirb.ProxyBlock)
-        )
+    return_targets = cache.return_cache.function_return_targets(
+        _get_function_blocks(block.module, func_uuid)
+    )
 
     if not return_targets:
         return

@@ -63,11 +63,22 @@ class ReturnEdgeCache(gtirb.CFG):
         self._proxy_return_edges: Dict[gtirb.CfgNode, Set[gtirb.Edge]] = (
             collections.defaultdict(set)
         )
+        self._active_blocks: Optional[Set[gtirb.CodeBlock]] = None
+        self._target_counts: collections.Counter[gtirb.CfgNode] = (
+            collections.Counter()
+        )
         super().__init__(edges)
 
     def add(self, edge: gtirb.Edge) -> None:
         super().add(edge)
         if _is_return_edge(edge):
+            if (
+                self._active_blocks is not None
+                and edge.source in self._active_blocks
+                and not isinstance(edge.target, gtirb.ProxyBlock)
+                and edge not in self._return_edges[edge.source]
+            ):
+                self._target_counts[edge.target] += 1
             self._return_edges[edge.source].add(edge)
             if isinstance(edge.target, gtirb.ProxyBlock):
                 self._proxy_return_edges[edge.source].add(edge)
@@ -80,17 +91,62 @@ class ReturnEdgeCache(gtirb.CFG):
 
     def clear(self) -> None:
         super().clear()
+        self._target_counts.clear()
         self._return_edges.clear()
         self._proxy_return_edges.clear()
 
     def discard(self, edge: gtirb.Edge) -> None:
         super().discard(edge)
         if _is_return_edge(edge):
+            if (
+                self._active_blocks is not None
+                and edge.source in self._active_blocks
+                and not isinstance(edge.target, gtirb.ProxyBlock)
+                and edge in self._return_edges.get(edge.source, ())
+            ):
+                self._remove_target(edge.target)
             self._dict_set_discard(self._return_edges, edge.source, edge)
             if isinstance(edge.target, gtirb.ProxyBlock):
                 self._dict_set_discard(
                     self._proxy_return_edges, edge.source, edge
                 )
+
+    def _remove_target(self, target: gtirb.CfgNode) -> None:
+        self._target_counts[target] -= 1
+        if not self._target_counts[target]:
+            del self._target_counts[target]
+
+    def clear_function_targets(self) -> None:
+        self._active_blocks = None
+        self._target_counts.clear()
+
+    def function_return_targets(
+        self, blocks: Set[gtirb.CodeBlock]
+    ) -> Set[gtirb.CfgNode]:
+        # Patch application normally visits one function's blocks consecutively.
+        # Track the actual auxdata set so shared blocks retain each membership.
+        if self._active_blocks is not blocks:
+            self._active_blocks = blocks
+            self._target_counts = collections.Counter(
+                edge.target
+                for block in blocks
+                for edge in self._return_edges.get(block, ())
+                if not isinstance(edge.target, gtirb.ProxyBlock)
+            )
+        return set(self._target_counts)
+
+    def changing_membership(
+        self, blocks: Set[gtirb.CodeBlock], block: gtirb.CodeBlock, *, adding: bool
+    ) -> None:
+        """Account for a block immediately before functionBlocks changes."""
+        if blocks is not self._active_blocks or (block in blocks) == adding:
+            return
+        for edge in self._return_edges.get(block, ()):
+            if not isinstance(edge.target, gtirb.ProxyBlock):
+                if adding:
+                    self._target_counts[edge.target] += 1
+                else:
+                    self._remove_target(edge.target)
 
     def any_return_edges(self, block: gtirb.CodeBlock) -> bool:
         """
@@ -494,4 +550,8 @@ def make_modify_cache(
     assert module.ir
     with make_return_cache(module.ir) as return_cache:
         with ReferenceCache() as reference_cache:
-            yield ModifyCache(module, functions, return_cache, reference_cache)
+            return_cache.clear_function_targets()
+            try:
+                yield ModifyCache(module, functions, return_cache, reference_cache)
+            finally:
+                return_cache.clear_function_targets()

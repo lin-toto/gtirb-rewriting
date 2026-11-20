@@ -43,7 +43,9 @@ def add_function_block_aux(
 
     function_blocks = _auxdata.function_blocks.get(new_block.module)
     if function_blocks is not None:
-        function_blocks[func_uuid].add(new_block)
+        blocks = function_blocks[func_uuid]
+        cache.return_cache.changing_membership(blocks, new_block, adding=True)
+        blocks.add(new_block)
     cache.functions_by_block[new_block] = func_uuid
 
 
@@ -70,6 +72,8 @@ def remove_function_block_aux(
         if not blocks:
             continue
 
+        if table_def is _auxdata.function_blocks:
+            cache.return_cache.changing_membership(blocks, block, adding=False)
         blocks.discard(block)
         blocks_left = blocks_left or bool(blocks)
 

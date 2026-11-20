@@ -1339,3 +1339,32 @@ def test_edit_byte_interval_boundary_extents(
 
     assert (primary.offset, primary.size) == (0, 8)
     assert (other.offset, other.size) == (expected_offset, expected_size)
+
+
+def test_function_return_targets_follow_edges_and_membership():
+    from gtirb_rewriting._modify.cache import ReturnEdgeCache
+
+    source, second, target = (gtirb.CodeBlock() for _ in range(3))
+    blocks = {source}
+    cache = ReturnEdgeCache()
+    label = gtirb.Edge.Label(type=gtirb.Edge.Type.Return)
+    edge = gtirb.Edge(source, target, label)
+    other = gtirb.Edge(second, target, label)
+    proxy = gtirb.Edge(source, gtirb.ProxyBlock(), label)
+    assert not cache.function_return_targets(blocks)
+    cache.add(proxy)
+    cache.add(edge)
+    cache.add(edge)
+    cache.add(other)
+    assert cache.function_return_targets(blocks) == {target}
+
+    cache.changing_membership(blocks, second, adding=True)
+    blocks.add(second)
+    cache.discard(edge)
+    assert cache.function_return_targets(blocks) == {target}
+    cache.changing_membership(blocks, second, adding=False)
+    blocks.remove(second)
+    assert not cache.function_return_targets(blocks)
+    assert cache.function_return_targets({source, second}) == {target}
+    cache.clear()
+    assert not cache.function_return_targets(blocks)
