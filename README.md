@@ -1,5 +1,33 @@
 # gtirb-rewriting
 
+## This Fork
+
+This is the rewriting library of [Teapot](https://github.com/titech-caras/teapot/tree/multiarch), a fork of
+[GrammaTech/gtirb-rewriting](https://github.com/GrammaTech/gtirb-rewriting). You need it to use Teapot or to rewrite RISC-V
+programs. For anything else, use the original.
+
+What it adds ([all differences](CHANGES.txt)):
+
+- Only the blocks that change are prepared, which saves time and memory for large programs.
+- RISC-V (RV64): decoder, assembler, and insertions that keep PC-relative addresses intact.
+- The live registers that [Teapot's ddisasm](https://github.com/lin-toto/ddisasm) writes stay at their instructions when
+  code moves.
+
+Use the branch `main`. Teapot's `requirements.txt` installs the matching commit. To install the library alone:
+
+```sh
+python3 -m pip install "gtirb-rewriting @ git+https://github.com/lin-toto/gtirb-rewriting.git" capstone==6.0.0a11
+```
+
+Without the second name, pip takes Capstone 5, which does not decode RISC-V completely.
+
+To run the tests in a clone of this repository:
+
+```sh
+python3 -m pip install -r requirements-tests.txt
+python3 -m pytest tests
+```
+
 ## Overview
 
 The gtirb-rewriting package provides a Python API for rewriting GTIRB files.
@@ -27,18 +55,6 @@ transform from scratch.
 [^mips]: Currently, only partial support is available for MIPS32.
 
 ## Design
-
-RISC-V preparation preserves the identity of existing AUIPC/PCREL_LO pairs
-through interval edits. Existing pairs receive dedicated low-relocation anchors
-without moving public entry labels or sharing their symbol retargeting. Removing or changing a high
-instruction while keeping its old low relocation raises an error; replace both
-relocations and supply an explicit new instruction anchor when intentionally
-changing a pair. Replacing only the LO expression object does not bypass
-validation: an existing anchor must still name its original producer. Ordinary
-GTIRB symbols carry the repaired anchors across serialization, with no
-additional auxdata table.
-This does not add a RISC-V ABI; clients still supply their RISC-V compatibility
-support. Input pairs must already identify the correct instructions.
 
 A `Pass` registers changes to be made in a module with the `RewritingContext`
 passed to `begin_module`.
@@ -77,31 +93,31 @@ A pass may optionally be called back after all patches have been applied with
 the `end_module` method. This provides an opportunity to do per-module work,
 such as writing an edge map for a profiling pass.
 
-Preparation resolves input layout and integral symbols before custom scope
-predicates run. Direct targets and built-in scopes can limit interval splitting
-to the affected blocks; custom predicates use full preparation.
-ELF absolute symbols retain their values across rounds. Inferred local values
-without section provenance that lie outside the input image are recorded as
-`SHN_ABS` in `elfSymbolInfo`, preventing later synthetic addresses from turning
-them into unrelated labels. Real section indices and external bindings are not
-reclassified. Matching printer/layout support must honor that ELF metadata too.
+### Preparation
 
-Edits resize blocks that span the changed bytes. A size-changing replacement
-that erases an overlapping block's interior boundary raises `AmbiguousIRError`
-before splitting the target block, rather than guessing a new boundary.
+Before the patches are applied, the rewriting context lays out the module, if needed, and separates the blocks that can
+change. It prepares only these blocks if all targets are exact locations, `AllBlocksScope`, `AllFunctionsScope` or
+`SingleBlockScope`. For your own scope class it prepares the whole module, and refuses to if that could tear data blocks
+apart that lie next to each other.
+
+A replacement of another size that covers the start or the end of an overlapping block raises `AmbiguousIRError`.
+
+ELF symbols with absolute values (`SHN_ABS` in `elfSymbolInfo`) keep their values. A local symbol without a section,
+whose value lies outside the module, becomes such a symbol.
+
+### RISC-V
+
+The two halves of a PC-relative address (AUIPC and `%pcrel_lo`) stay connected when code is inserted between them or in
+front of them. To change such a pair, replace both instructions with their relocations and give the new AUIPC a new symbol.
+If only the AUIPC is removed or changed, the context raises an error.
+
+There is no RISC-V ABI in this package; a client brings its own `ABI` class, as Teapot does. For RISC-V code, use
+`gtirb_rewriting.decoder.GtirbInstructionDecoder` with Capstone 6.
 
 ## Aux Data Tables
 
 gtirb-rewriting uses some non-standardized aux data tables for preserving
 state across rewrites.
-
-When present, `liveRegisterSets` (`mapping<Offset,uint64_t>`) follows surviving
-instruction offsets through insertions, splits, joins and deletions. New or
-replaced instructions do not inherit old masks. Register bit names remain in
-the unchanged `liveRegisterNames` table. This maintains instruction identity,
-not the validity of liveness under arbitrary register/CFG changes: clients must
-invalidate dependent masks for such changes and refresh their analysis caches
-after applying edits.
 
 | <!-- --> | <!-- -->                                                 |
 |----------|----------------------------------------------------------|
@@ -111,6 +127,10 @@ after applying edits.
 | Value    | Whether or not the function was a leaf function (0/1).   |
 | AttachedTo | gtirb::Module                                          |
 | Notes    | This table tracks whether functions were leaf functions when gtirb-rewriting initially saw them, which may not reflect the current state as rewriting passes can add calls. |
+
+If a module has the tables `liveRegisterSets` and `liveRegisterSetsHigh` (`mapping<Offset,uint64_t>`), their entries move
+with the instructions. New and replaced instructions have no entry. An entry says what was live in the original program: if
+a pass uses other registers or changes the control flow, remove the entries that depend on it.
 
 ## Copyright and Acknowledgments
 

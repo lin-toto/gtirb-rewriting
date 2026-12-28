@@ -131,3 +131,20 @@
 
 0.0.11:
 - Initial public release
+
+Fork (differences from https://github.com/GrammaTech/gtirb-rewriting):
+- prepare_for_rewriting takes the blocks to prepare. RewritingContext uses it
+  for exact targets and for the built-in scopes.
+- Large byte intervals are edited in place.
+- RISC-V: assembler fixups for PC-relative, PLT and thread-local operands;
+  gtirb_rewriting.decoder; insertions do not separate the two halves of an
+  address or a call.
+- The tables liveRegisterSets and liveRegisterSetsHigh follow their
+  instructions. Entries of changed instructions are removed.
+- Alignment of data that is not changed is kept.
+- Empty and overlapping blocks keep their order, and the end of a function
+  stays at the function when its last block is removed (CFI directives and
+  symbols).
+- Absolute ELF symbols keep their values.
+- A replacement that would erase the boundary of an overlapping block raises
+  AmbiguousIRError.
